@@ -199,4 +199,119 @@ digraph session_resume {
 }
 ```
 
+## Presenting Findings
+
+Display consolidated findings grouped by severity: Critical first, then Important, then Minor.
+
+For each finding (or batch of findings at the same severity level), present the details and use **AskUserQuestion** to let the user choose an action:
+
+- **Comment** -- post as a discussion thread on the MR
+- **Fix** -- apply the fix locally in the worktree
+- **Skip** -- move on without taking action
+
+### Batching
+
+Users can respond with multiple actions in a single reply rather than handling findings one at a time:
+
+- `"fix 3, 4, 6 and comment 1, 2"` -- mixed actions by finding number
+- `"skip all minor"` -- bulk action on an entire severity group
+- `"comment all critical, fix all important"` -- bulk actions across severity groups
+
+Parse the response and execute each action in sequence. If a response is ambiguous, ask for clarification before proceeding.
+
+### Presentation flow
+
+```dot
+digraph presenting_findings {
+    rankdir=TB;
+    node [shape=box, style=rounded];
+
+    present [label="Present finding(s)\ngrouped by severity"];
+    ask [label="Ask user:\nComment / Fix / Skip"];
+    execute [label="Execute chosen\naction(s)"];
+    update [label="Update history.md\nand pending.md"];
+    more [label="More findings?", shape=diamond];
+    summary [label="Show summary"];
+
+    present -> ask;
+    ask -> execute;
+    execute -> update;
+    update -> more;
+    more -> present [label="yes"];
+    more -> summary [label="no"];
+}
+```
+
+## Posting MR Comments
+
+Use `python-gitlab` to post comments on the merge request.
+
+### Inline comments
+
+When a finding maps to a specific new line in the diff, attach the comment to that line:
+
+```bash
+python-gitlab project-merge-request-discussion create \
+    --project-id {PROJECT_ID} \
+    --mr-iid {MR_IID} \
+    --body "{COMMENT_BODY}" \
+    --position '{POSITION_JSON}'
+```
+
+The `--position` parameter pins the comment to the exact file and line in the diff.
+
+### General comments
+
+When a finding spans multiple files or is architectural in nature, post a general note instead:
+
+```bash
+python-gitlab project-merge-request-note create \
+    --project-id {PROJECT_ID} \
+    --mr-iid {MR_IID} \
+    --body "{COMMENT_BODY}"
+```
+
+### Comment style
+
+Write like a colleague, not a tool. Reference [`./mr-comment-template.md`](./mr-comment-template.md) for the full style guide.
+
+**Good:** "This looks like it could hit a None reference if the config key is missing -- might want to add a fallback or guard here."
+
+**Bad:** "FINDING: NoneType error possible at line 42. RECOMMENDATION: Add null check."
+
+Keep comments conversational, specific, and actionable. Explain *why* something matters rather than just stating what to change.
+
+## Fixing Locally
+
+When the user chooses **fix** for a finding:
+
+1. **Implement the fix** -- only touch files listed in the finding. If the fix requires changes beyond those files, report this to the user and ask before proceeding.
+
+2. **Run validation** in this order:
+   - `ruff check {file}` -- lint the changed file
+   - `python -m py_compile {file}` -- verify syntax
+   - `pytest --collect-only` -- check if tests exist; if they do, run `pytest`
+
+3. **Show a brief diff summary** of what changed so the user can verify the fix.
+
+4. **Stage the changes** but do **not** commit. The user decides when and how to commit.
+
+5. **On validation failure:** report exactly what broke (lint error, syntax error, test failure) and ask the user how to proceed -- retry, revert, or continue anyway.
+
+## Summary
+
+After all findings have been addressed, display a summary of the session:
+
+```
+Review complete:
+- Commented on MR: #1, #2
+- Fixed locally: #3, #4, #6
+- Skipped: #5
+- Remaining (from previous sessions): #8, #10
+```
+
+Include counts for each action type. If there are no items in a category, omit that line. The "Remaining" line only appears when `pending.md` still contains unresolved findings carried over from prior sessions.
+
+Append the same summary to `.review_notes/history.md` with a timestamp.
+
 (Remaining sections added in subsequent tasks.)
