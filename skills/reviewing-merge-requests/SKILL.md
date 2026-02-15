@@ -11,6 +11,104 @@ Review code on a GitLab MR branch, present findings by severity, and let the use
 
 **Announce at start:** "I'm using the reviewing-merge-requests skill to review this branch."
 
+## Context Discovery
+
+Follow the exact commands in [`./context-discovery.md`](./context-discovery.md) to derive all review context from the worktree.
+
+**Discovery sequence** (each step depends on the previous):
+
+1. **BRANCH** — current branch name (`git branch --show-current`)
+2. **REMOTE_URL** — origin remote URL
+3. **PROJECT_PATH** — GitLab project path extracted from the remote URL
+4. **PROJECT_ID** — numeric GitLab project ID via `python-gitlab`
+5. **MR_IID** — merge request internal ID for this branch
+6. **TARGET** — target branch (from MR metadata, or fallback to `origin/master` / `origin/main`)
+7. **DIFF** — full patch diff, stat summary, and changed file list using three-dot syntax
+
+**No MR found:** If no open merge request exists for the branch, inform the user and continue. The review still works — only MR commenting is disabled.
+
+Write all discovered context to `.review_notes/context.md` (see Session Persistence for the format).
+
+## Review Dispatch
+
+After context discovery, dispatch two review agents **in parallel** using the Task tool. Wait for both to complete before proceeding to consolidation.
+
+### Agent 1: Code Reviewer
+
+- **subagent_type:** `code-reviewer`
+- **Prompt template:** [`./review-agent-prompt.md`](./review-agent-prompt.md)
+- Substitute `{BRANCH_NAME}`, `{TARGET_BRANCH}`, `{MR_DESCRIPTION}`, `{CHANGED_FILES_LIST}`, and `{DIFF_OUTPUT}` with the values from context discovery
+- Reviews all changed files for bugs, security issues, architecture problems, and logic errors
+
+### Agent 2: Python Reviewer
+
+- **subagent_type:** `python-reviewer`
+- **Prompt template:** [`./python-review-agent-prompt.md`](./python-review-agent-prompt.md)
+- Substitute `{BRANCH_NAME}`, `{TARGET_BRANCH}`, `{PYTHON_FILES_WITH_CONTENTS}`, and `{PYTHON_DIFF}` with the values from context discovery
+- Reviews Python files for language-specific quality: PEP 8, type hints, idioms, docstrings, anti-patterns
+- **Skip entirely** if no `.py` files appear in the changed files list
+
+### Dispatch flow
+
+```
+context discovery complete
+        │
+        ├──► Task: code-reviewer (all changed files)
+        │
+        └──► Task: python-reviewer (Python files only, skip if none)
+        │
+   wait for both
+        │
+        ▼
+   consolidation
+```
+
+## Findings Consolidation
+
+Once both agents return their findings, consolidate the results into a single ordered list.
+
+### Step 1: Deduplicate
+
+If both agents flag the same `file:line` for the same issue, keep the finding with more detail and discard the other. Different issues on the same line are kept as separate findings.
+
+### Step 2: Group by severity
+
+Organize all findings into exactly three severity levels (matching the agent prompt templates):
+
+1. **Critical** — bugs, data loss, security vulnerabilities, broken functionality
+2. **Important** — architecture problems, missing error handling, logic gaps, significant style violations
+3. **Minor** — maintainability concerns, style preferences, documentation gaps
+
+### Step 3: Number sequentially
+
+Assign a single sequential number across all severity groups. Critical findings are numbered first, then Important, then Minor:
+
+```
+Critical:  1, 2, 3
+Important: 4, 5
+Minor:     6, 7, 8
+```
+
+### Step 4: Tag origin
+
+Mark each finding with its source reviewer so the user knows which agent caught it:
+
+- `[code]` — from the code reviewer
+- `[python]` — from the Python reviewer
+
+**Example finding:**
+
+```
+3. [python] `app/db.py:45` — Mutable default argument `def query(params=[])` will share state across calls.
+```
+
+### Step 5: Write consolidated files
+
+Write the final ordered findings to two files in `.review_notes/`:
+
+- **`findings.md`** — all findings, grouped by severity, sequentially numbered, tagged by origin (this is the permanent record)
+- **`pending.md`** — identical content initially; items are removed as they are addressed during the review session
+
 ## Session Persistence
 
 On first invocation, create a `.review_notes/` directory in the worktree root. This directory stores all review state so the skill can resume across sessions without re-running discovery or review agents.
