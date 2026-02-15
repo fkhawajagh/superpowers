@@ -87,6 +87,7 @@ digraph process {
 - `./implementer-prompt.md` - Dispatch implementer subagent
 - `./spec-reviewer-prompt.md` - Dispatch spec compliance reviewer subagent
 - `./code-quality-reviewer-prompt.md` - Dispatch code quality reviewer subagent
+- `./coding-standards.md` - Coding standards for implementer subagents (immutability, file org, error handling, validation)
 
 ## Example Workflow
 

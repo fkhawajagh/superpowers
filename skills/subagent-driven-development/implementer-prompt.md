@@ -26,6 +26,15 @@ Task tool (general-purpose):
 
     **Ask them now.** Raise any concerns before starting work.
 
+    ## Coding Standards
+
+    Follow the coding standards in `./coding-standards.md`:
+    - CRITICAL: Never mutate objects — always create new copies
+    - Many small files (200-400 lines, 800 max)
+    - Handle errors explicitly at every level
+    - Validate input at system boundaries
+    - Review the full checklist before reporting back
+
     ## Your Job
 
     Once you're clear on requirements:

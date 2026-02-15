@@ -40,7 +40,17 @@ git diff {BASE_SHA}..{HEAD_SHA}
 - Sound design decisions?
 - Scalability considerations?
 - Performance implications?
-- Security concerns?
+
+**Security (Mandatory):**
+- No hardcoded secrets (API keys, passwords, tokens)?
+- All user inputs validated?
+- SQL injection prevention (parameterized queries)?
+- XSS prevention (sanitized HTML)?
+- CSRF protection enabled?
+- Authentication/authorization verified?
+- Rate limiting on all endpoints?
+- Error messages don't leak sensitive data?
+- Environment variables or secret manager used for secrets?
 
 **Testing:**
 - Tests actually test logic (not mocks)?
