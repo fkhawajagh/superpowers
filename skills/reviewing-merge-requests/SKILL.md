@@ -314,4 +314,35 @@ Include counts for each action type. If there are no items in a category, omit t
 
 Append the same summary to `.review_notes/history.md` with a timestamp.
 
-(Remaining sections added in subsequent tasks.)
+## File Scope
+
+- The **code reviewer** covers ALL changed files regardless of language or type (Python, YAML, Dockerfile, shell scripts, JSON, Terraform, etc.)
+- The **Python reviewer** covers ONLY `.py` files
+- If the branch contains no `.py` files in the changed files list, skip the Python reviewer dispatch entirely -- do not launch the agent just to have it report "nothing to review"
+
+## When Not to Use
+
+- **No open MR and you only want to post comments** -- there is no MR target for inline or general comments. The review itself still works, but commenting is not possible without an MR.
+- **Reviewing someone else's branch** -- this skill operates on your current worktree only. It derives context from the local checkout; it cannot review a remote branch you have not checked out.
+- **Security-focused review** -- this skill catches obvious security issues as part of general code review, but it is not a substitute for a dedicated security audit tool. Use a purpose-built security review tool for that.
+
+## Red Flags
+
+**Never:**
+
+- Auto-commit fixes -- leave changes staged, the user decides when to commit
+- Post MR comments without user approval for each one
+- Modify files outside the finding's scope without asking
+- Skip validation after fixing
+- Fabricate findings -- if the code is clean, say so
+
+**If python-gitlab fails:**
+
+- Check `~/.python-gitlab.cfg` for a valid token
+- Check network access to `https://gitlab.3redgroup.local`
+- Continue with review and fix workflows if only commenting is broken -- do not abort the whole review
+
+**If review agents return no findings:**
+
+- Report "No issues found" honestly -- do not invent problems
+- Offer to re-run with a broader scope or a specific focus area
