@@ -1,20 +1,19 @@
 # Code Quality Reviewer Prompt Template
 
-Use this template when dispatching a code quality reviewer subagent.
+Use this when running the code quality review for one task.
 
-**Purpose:** Verify implementation is well-built (clean, tested, maintainable)
+**Purpose:** Verify the implementation is correct and well-built.
 
-**Only dispatch after spec compliance review passes.**
+**Only run after spec compliance review passes.**
+
+Run the `my-review-pipeline` skill with the `task` profile:
 
 ```
-Task tool (superpowers:code-reviewer):
-  Use template at requesting-code-review/code-reviewer.md
-
-  WHAT_WAS_IMPLEMENTED: [from implementer's report]
-  PLAN_OR_REQUIREMENTS: Task N from [plan-file]
-  BASE_SHA: [commit before task]
-  HEAD_SHA: [current commit]
-  DESCRIPTION: [task summary]
+Profile: task
+Base: [commit before task]
+Head: [current commit]
+Extra context: Task N text from [plan-file], plus the implementer's report
 ```
 
-**Code reviewer returns:** Strengths, Issues (Critical/Important/Minor), Assessment
+**Returns:** counts by severity, findings (Critical/Important/Minor) with file:line and fix,
+questions, and verification status.

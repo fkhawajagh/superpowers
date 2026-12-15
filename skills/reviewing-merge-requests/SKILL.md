@@ -5,7 +5,7 @@ description: Use when reviewing code on a GitLab merge request branch, presentin
 
 # Reviewing Merge Requests
 
-Review code on a GitLab MR branch, present findings by severity, and let the user choose to comment on the MR, fix locally, or skip each finding.
+Review code on a GitLab MR branch, present findings by severity, and let the user say which findings to comment on, fix locally, or skip.
 
 **Core principle:** Derive everything from the worktree. No URLs, no IDs -- just cd into the worktree and invoke.
 
@@ -31,55 +31,17 @@ Write all discovered context to `.review_notes/context.md` (see Session Persiste
 
 ## Review Dispatch
 
-After context discovery, dispatch two review agents **in parallel** using the Task tool. Wait for both to complete before proceeding to consolidation.
-
-### Agent 1: Code Reviewer
-
-- **subagent_type:** `code-reviewer`
-- **Prompt template:** [`./review-agent-prompt.md`](./review-agent-prompt.md)
-- Substitute `{BRANCH_NAME}`, `{TARGET_BRANCH}`, `{MR_DESCRIPTION}`, `{CHANGED_FILES_LIST}`, and `{DIFF_OUTPUT}` with the values from context discovery
-- Reviews all changed files for bugs, security issues, architecture problems, and logic errors
-
-### Agent 2: Python Reviewer
-
-- **subagent_type:** `python-reviewer`
-- **Prompt template:** [`./python-review-agent-prompt.md`](./python-review-agent-prompt.md)
-- Substitute `{BRANCH_NAME}`, `{TARGET_BRANCH}`, `{PYTHON_FILES_WITH_CONTENTS}`, and `{PYTHON_DIFF}` with the values from context discovery
-- Reviews Python files for language-specific quality: PEP 8, type hints, idioms, docstrings, anti-patterns
-- **Skip entirely** if no `.py` files appear in the changed files list
-
-### Dispatch flow
-
-```
-context discovery complete
-        │
-        ├──► Task: code-reviewer (all changed files)
-        │
-        └──► Task: python-reviewer (Python files only, skip if none)
-        │
-   wait for both
-        │
-        ▼
-   consolidation
-```
+After context discovery, run the `my-review-pipeline` skill with the `mr` profile.
+Use the discovered TARGET for the scope, and pass the MR description as extra context.
+The pipeline runs one reviewer per lens (correctness, slop, SOLID, patterns) in parallel,
+consolidates the results and double-checks Critical and Important findings.
 
 ## Findings Consolidation
 
-Once both agents return their findings, consolidate the results into a single ordered list.
+The pipeline returns findings already merged and grouped by severity
+(Critical, Important, Minor). Then:
 
-### Step 1: Deduplicate
-
-If both agents flag the same `file:line` for the same issue, keep the finding with more detail and discard the other. Different issues on the same line are kept as separate findings.
-
-### Step 2: Group by severity
-
-Organize all findings into exactly three severity levels (matching the agent prompt templates):
-
-1. **Critical** — bugs, data loss, security vulnerabilities, broken functionality
-2. **Important** — architecture problems, missing error handling, logic gaps, significant style violations
-3. **Minor** — maintainability concerns, style preferences, documentation gaps
-
-### Step 3: Number sequentially
+### Number sequentially
 
 Assign a single sequential number across all severity groups. Critical findings are numbered first, then Important, then Minor:
 
@@ -89,25 +51,22 @@ Important: 4, 5
 Minor:     6, 7, 8
 ```
 
-### Step 4: Tag origin
+### Tag origin
 
-Mark each finding with its source reviewer so the user knows which agent caught it:
-
-- `[code]` — from the code reviewer
-- `[python]` — from the Python reviewer
+Tag each finding with the lens that raised it, e.g. `[correctness]`, `[slop]`, `[solid]`, `[patterns]`.
 
 **Example finding:**
 
 ```
-3. [python] `app/db.py:45` — Mutable default argument `def query(params=[])` will share state across calls.
+3. [correctness] `app/db.py:45`: mutable default argument `def query(params=[])` shares state across calls.
 ```
 
-### Step 5: Write consolidated files
+### Write consolidated files
 
 Write the final ordered findings to two files in `.review_notes/`:
 
-- **`findings.md`** — all findings, grouped by severity, sequentially numbered, tagged by origin (this is the permanent record)
-- **`pending.md`** — identical content initially; items are removed as they are addressed during the review session
+- **`findings.md`**: all findings, grouped by severity, sequentially numbered, tagged by lens (the permanent record)
+- **`pending.md`**: identical content initially; items are removed as they are addressed during the review session
 
 ## Session Persistence
 
@@ -130,7 +89,7 @@ Review context metadata. Written once during context discovery.
 
 ### `.review_notes/findings.md`
 
-Consolidated review findings from both agents (code-review and python-review). Written after review dispatch completes. Findings are severity-grouped and numbered:
+Consolidated review findings from the review pipeline. Written after review dispatch completes. Findings are severity-grouped and numbered:
 
 ```markdown
 # Review Findings
@@ -201,46 +160,25 @@ digraph session_resume {
 
 ## Presenting Findings
 
-Display consolidated findings grouped by severity: Critical first, then Important, then Minor.
+List all findings in chat, grouped by severity: Critical first, then Important, then Minor,
+followed by the pipeline's Questions and Verification sections.
 
-For each finding (or batch of findings at the same severity level), present the details and use **AskUserQuestion** to let the user choose an action:
+Do not prompt per finding. The user replies with what to do, using these actions:
 
-- **Comment** -- post as a discussion thread on the MR
-- **Fix** -- apply the fix locally in the worktree
-- **Skip** -- move on without taking action
+- **Comment**: post as a discussion thread on the MR
+- **Fix**: apply the fix locally in the worktree
+- **Skip**: move on without taking action
 
 ### Batching
 
-Users can respond with multiple actions in a single reply rather than handling findings one at a time:
+Users can respond with multiple actions in a single reply:
 
-- `"fix 3, 4, 6 and comment 1, 2"` -- mixed actions by finding number
-- `"skip all minor"` -- bulk action on an entire severity group
-- `"comment all critical, fix all important"` -- bulk actions across severity groups
+- `"fix 3, 4, 6 and comment 1, 2"`: mixed actions by finding number
+- `"skip all minor"`: bulk action on an entire severity group
+- `"comment all critical, fix all important"`: bulk actions across severity groups
 
 Parse the response and execute each action in sequence. If a response is ambiguous, ask for clarification before proceeding.
-
-### Presentation flow
-
-```dot
-digraph presenting_findings {
-    rankdir=TB;
-    node [shape=box, style=rounded];
-
-    present [label="Present finding(s)\ngrouped by severity"];
-    ask [label="Ask user:\nComment / Fix / Skip"];
-    execute [label="Execute chosen\naction(s)"];
-    update [label="Update history.md\nand pending.md"];
-    more [label="More findings?", shape=diamond];
-    summary [label="Show summary"];
-
-    present -> ask;
-    ask -> execute;
-    execute -> update;
-    update -> more;
-    more -> present [label="yes"];
-    more -> summary [label="no"];
-}
-```
+After executing, update `history.md` and `pending.md`.
 
 ## Posting MR Comments
 
@@ -316,9 +254,7 @@ Append the same summary to `.review_notes/history.md` with a timestamp.
 
 ## File Scope
 
-- The **code reviewer** covers ALL changed files regardless of language or type (Python, YAML, Dockerfile, shell scripts, JSON, Terraform, etc.)
-- The **Python reviewer** covers ONLY `.py` files
-- If the branch contains no `.py` files in the changed files list, skip the Python reviewer dispatch entirely -- do not launch the agent just to have it report "nothing to review"
+The pipeline reviews ALL changed files regardless of language or type (Python, YAML, shell scripts, JSON, etc.).
 
 ## When Not to Use
 
@@ -342,7 +278,7 @@ Append the same summary to `.review_notes/history.md` with a timestamp.
 - Check network access to `https://gitlab.3redgroup.local`
 - Continue with review and fix workflows if only commenting is broken -- do not abort the whole review
 
-**If review agents return no findings:**
+**If the pipeline returns no findings:**
 
 - Report "No issues found" honestly -- do not invent problems
 - Offer to re-run with a broader scope or a specific focus area
